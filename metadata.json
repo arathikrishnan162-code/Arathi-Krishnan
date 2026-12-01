@@ -1,0 +1,6 @@
+{
+  "name": "MagalirMart — Empowering Women. Celebrating Tradition.",
+  "description": "A modern Indian women's marketplace supporting women entrepreneurs, Self-Help Groups (SHGs), local artisans, traditional handicrafts, sustainable living, and ethnic fashion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
