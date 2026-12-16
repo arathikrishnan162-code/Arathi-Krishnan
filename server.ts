@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createApiRouter } from './server/routes.ts';
+import { configureApiApp } from './server/app.ts';
 
 dotenv.config();
 
@@ -12,25 +12,10 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', 1);
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
-  app.use(express.json({ limit: '2mb' }));
-
-  // Backend API routes
-  app.use('/api', createApiRouter());
-  app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found.' });
-  });
-  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (req.path.startsWith('/api')) {
-      console.error('API middleware error:', err);
-      res.status(400).json({ error: 'Invalid API request payload.' });
-      return;
-    }
-    next(err);
-  });
+  configureApiApp(app);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

@@ -873,7 +873,7 @@ export function AdminDashboardPage() {
         const contentType = res.headers.get('content-type') || '';
         const text = await res.text();
         if (!res.ok || !contentType.includes('application/json')) {
-          if (!supabaseConfigured && (res.status === 404 || res.status === 405 || !contentType.includes('application/json'))) {
+          if (res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
             setAuthStatus({
               loaded: true,
               envConfigured: false,
@@ -896,7 +896,22 @@ export function AdminDashboardPage() {
           });
           return;
         }
-        const data = JSON.parse(text) as { envConfigured?: boolean; claimed?: boolean };
+        const data = JSON.parse(text) as {
+          envConfigured?: boolean;
+          claimed?: boolean;
+          statelessPreview?: boolean;
+        };
+        if (data.statelessPreview) {
+          setAuthStatus({
+            loaded: true,
+            envConfigured: false,
+            claimed: staticAdminClaimed,
+            apiReachable: true,
+            staticPreview: true,
+            statusError: '',
+          });
+          return;
+        }
         setAuthStatus({
           loaded: true,
           envConfigured: Boolean(data.envConfigured),
@@ -1359,8 +1374,12 @@ export function AdminDashboardPage() {
     setAuthError('');
     setAuthSubmitting(true);
     const result = isClaimMode
-      ? await claimAdminAccess(loginEmail.trim(), loginPassword)
-      : await signInAdmin(loginEmail.trim(), loginPassword);
+      ? await claimAdminAccess(loginEmail.trim(), loginPassword, {
+          forcePreview: authStatus.staticPreview,
+        })
+      : await signInAdmin(loginEmail.trim(), loginPassword, {
+          forcePreview: authStatus.staticPreview,
+        });
     setAuthSubmitting(false);
 
     if (!result.ok) {
@@ -1404,9 +1423,9 @@ export function AdminDashboardPage() {
             </p>
           </div>
 
-          {authStatus.staticPreview && !supabaseConfigured && (
+          {authStatus.staticPreview && (
             <div className="p-3 rounded-xl bg-[#FFF9F2] border border-[#C6A15B]/60 text-xs text-[#4A433E]">
-              Static Preview Mode — claim your Admin Email & Password below to open the console and manage catalog records in this session.
+              Preview Session Mode — enter your Admin Email & Password below to open the console. To lock access via environment secrets across deployments, set ADMIN_EMAIL and ADMIN_PASSCODE in Environment Variables.
             </div>
           )}
 

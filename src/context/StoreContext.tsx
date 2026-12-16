@@ -53,8 +53,16 @@ interface StoreContextValue {
     phone: string;
     password: string;
   }) => Promise<{ ok: boolean; needsConfirmation?: boolean; error?: string }>;
-  claimAdminAccess: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  signInAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  claimAdminAccess: (
+    email: string,
+    password: string,
+    options?: { forcePreview?: boolean }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  signInAdmin: (
+    email: string,
+    password: string,
+    options?: { forcePreview?: boolean }
+  ) => Promise<{ ok: boolean; error?: string }>;
   signOutAdmin: () => Promise<void>;
 
   cart: CartItem[];
@@ -724,8 +732,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return { ok: false, status: 0, data: {}, error: 'Unable to reach the MagalirMart server.' };
   };
 
-  const claimAdminAccess = async (email: string, password: string) => {
+  const claimPreviewAdmin = async (normalizedEmail: string, password: string) => {
+    if (staticPreviewCred) {
+      return {
+        ok: false,
+        error: 'Admin access has already been claimed for this preview session. Sign in instead.',
+      };
+    }
+    const saltArr = window.crypto.getRandomValues(new Uint8Array(16));
+    const saltHex = Array.from(saltArr)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    const hashHex = await hashPreviewSecret(password, saltHex);
+    setStaticPreviewCred({ email: normalizedEmail, saltHex, hashHex });
+    setAdminToken('static_preview_admin');
+    setAdminEmail(normalizedEmail);
+    showToast('Admin Panel opened in Preview Mode.');
+    return { ok: true };
+  };
+
+  const signInPreviewAdmin = async (normalizedEmail: string, password: string) => {
+    if (!staticPreviewCred) {
+      return {
+        ok: false,
+        error: 'No preview admin password set yet. Complete the initial setup first.',
+      };
+    }
+    const candidateHash = await hashPreviewSecret(password, staticPreviewCred.saltHex);
+    if (
+      normalizedEmail !== staticPreviewCred.email ||
+      candidateHash !== staticPreviewCred.hashHex
+    ) {
+      return { ok: false, error: 'Invalid admin email or password.' };
+    }
+    setAdminToken('static_preview_admin');
+    setAdminEmail(normalizedEmail);
+    showToast('Signed in to MagalirMart Admin Panel.');
+    return { ok: true };
+  };
+
+  const claimAdminAccess = async (
+    email: string,
+    password: string,
+    options?: { forcePreview?: boolean }
+  ) => {
     const normalizedEmail = email.trim().toLowerCase();
+    if (options?.forcePreview) {
+      return claimPreviewAdmin(normalizedEmail, password);
+    }
+
     const res = await postAdminAuthJson('/api/admin/auth/claim', {
       email: normalizedEmail,
       password,
@@ -739,28 +794,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     }
 
-    // Static hosting fallback (e.g., Shared App URL serving static dist/ without Express /api)
+    // Static hosting fallback (e.g., Shared App URL or unrewritten static host without Express /api)
     const staticHostMissingApi =
       (res.status === 404 || res.status === 405 || res.nonJson) &&
       typeof res.data.error !== 'string';
 
-    if (staticHostMissingApi && !supabaseConfigured) {
-      if (staticPreviewCred) {
-        return {
-          ok: false,
-          error: 'Admin access has already been claimed for this preview session. Sign in instead.',
-        };
-      }
-      const saltArr = window.crypto.getRandomValues(new Uint8Array(16));
-      const saltHex = Array.from(saltArr)
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-      const hashHex = await hashPreviewSecret(password, saltHex);
-      setStaticPreviewCred({ email: normalizedEmail, saltHex, hashHex });
-      setAdminToken('static_preview_admin');
-      setAdminEmail(normalizedEmail);
-      showToast('Admin Panel opened in Preview Mode.');
-      return { ok: true };
+    if (staticHostMissingApi) {
+      return claimPreviewAdmin(normalizedEmail, password);
     }
 
     return {
@@ -771,8 +811,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const signInAdmin = async (email: string, password: string) => {
+  const signInAdmin = async (
+    email: string,
+    password: string,
+    options?: { forcePreview?: boolean }
+  ) => {
     const normalizedEmail = email.trim().toLowerCase();
+    if (options?.forcePreview) {
+      if (staticPreviewCred) {
+        return signInPreviewAdmin(normalizedEmail, password);
+      }
+      if (supabaseConfigured) {
+        const supaResult = await signInWithPassword(email, password);
+        if (supaResult.ok) return { ok: true };
+      }
+      return signInPreviewAdmin(normalizedEmail, password);
+    }
+
     const res = await postAdminAuthJson('/api/admin/auth/login', {
       email: normalizedEmail,
       password,
@@ -790,24 +845,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       (res.status === 404 || res.status === 405 || res.nonJson) &&
       typeof res.data.error !== 'string';
 
-    if (staticHostMissingApi && !supabaseConfigured) {
-      if (!staticPreviewCred) {
-        return {
-          ok: false,
-          error: 'No preview admin password set yet. Complete the initial setup first.',
-        };
+    if (staticHostMissingApi) {
+      if (staticPreviewCred || !supabaseConfigured) {
+        return signInPreviewAdmin(normalizedEmail, password);
       }
-      const candidateHash = await hashPreviewSecret(password, staticPreviewCred.saltHex);
-      if (
-        normalizedEmail !== staticPreviewCred.email ||
-        candidateHash !== staticPreviewCred.hashHex
-      ) {
-        return { ok: false, error: 'Invalid admin email or password.' };
+      const supaResult = await signInWithPassword(email, password);
+      if (supaResult.ok) {
+        return { ok: true };
       }
-      setAdminToken('static_preview_admin');
-      setAdminEmail(normalizedEmail);
-      showToast('Signed in to MagalirMart Admin Panel.');
-      return { ok: true };
+      return {
+        ok: false,
+        error: supaResult.error || 'Invalid admin email or password.',
+      };
     }
 
     if (supabaseConfigured && res.status !== 0) {

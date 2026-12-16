@@ -1,7 +1,23 @@
 import crypto from 'crypto';
 
-const SESSION_SECRET =
-  (process.env.ADMIN_SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+function resolveSessionSecret(): string {
+  const explicit = (process.env.ADMIN_SESSION_SECRET || '').trim();
+  if (explicit) {
+    return explicit;
+  }
+  const envSeed =
+    (process.env.ADMIN_PASSCODE || '').trim() ||
+    (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (envSeed) {
+    return crypto
+      .createHmac('sha256', envSeed)
+      .update('magalirmart-admin-session-v1')
+      .digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const SESSION_SECRET = resolveSessionSecret();
 
 const TOKEN_PREFIX = 'mm_admin.';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -121,12 +137,15 @@ export function getAdminAuthStatus(): {
   envConfigured: boolean;
   claimed: boolean;
   configuredEmailHint: boolean;
+  statelessPreview: boolean;
 } {
   const envConfigured = Boolean(getEnvAdminPasscode());
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   return {
     envConfigured,
     claimed: Boolean(claimedCredential),
     configuredEmailHint: Boolean(getEnvAdminEmail()),
+    statelessPreview: isServerless && !envConfigured,
   };
 }
 
