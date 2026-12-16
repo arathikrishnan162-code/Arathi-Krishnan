@@ -115,13 +115,6 @@ export function Footer() {
             >
               Sell on MagalirMart (Women & SHGs) →
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/admin')}
-              className="col-span-2 text-left text-[#E8DFD5]/75 hover:text-white hover:underline text-xs pt-0.5"
-            >
-              Admin Panel
-            </button>
           </div>
         </div>
 
