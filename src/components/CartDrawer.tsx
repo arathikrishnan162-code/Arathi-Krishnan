@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import { BUSINESS_INFO, PRODUCTS, formatINR } from '../data/catalog';
+import { BUSINESS_INFO, formatINR } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { SafeImage } from './SafeImage';
 
@@ -14,6 +14,7 @@ export function CartDrawer() {
     updateCartQuantity,
     removeFromCart,
     navigate,
+    products,
   } = useStore();
 
   if (!cartDrawerOpen) return null;
@@ -88,7 +89,7 @@ export function CartDrawer() {
             </div>
           ) : (
             cart.map((item, idx) => {
-              const prod = PRODUCTS.find((p) => p.id === item.productId);
+              const prod = products.find((p) => p.id === item.productId);
               if (!prod) return null;
               const optText = item.selectedOptions
                 ? Object.entries(item.selectedOptions)

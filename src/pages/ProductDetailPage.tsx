@@ -11,7 +11,7 @@ import {
   Truck,
   ZoomIn,
 } from 'lucide-react';
-import { BUSINESS_INFO, PRODUCTS, formatINR } from '../data/catalog';
+import { BUSINESS_INFO, formatINR } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { SafeImage } from '../components/SafeImage';
@@ -30,9 +30,10 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps) {
     reviews,
     addReview,
     user,
+    products,
   } = useStore();
 
-  const product = useMemo(() => PRODUCTS.find((p) => p.id === productId), [productId]);
+  const product = useMemo(() => products.find((p) => p.id === productId), [products, productId]);
 
   const [selectedImage, setSelectedImage] = useState(0);
   const [zoomed, setZoomed] = useState(false);
@@ -79,7 +80,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps) {
 
   const wishlisted = isWishlisted(product.id);
   const productReviews = reviews.filter((r) => r.productId === product.id);
-  const relatedProducts = PRODUCTS.filter(
+  const relatedProducts = products.filter(
     (p) => p.id !== product.id && (p.category === product.category || p.isBestSeller)
   ).slice(0, 4);
 

@@ -14,19 +14,15 @@ import {
   Star,
 } from 'lucide-react';
 import {
-  BUSINESS_INFO,
-  CATEGORIES,
   FEATURED_COLLECTIONS,
   HERO_SLIDES,
-  PRODUCTS,
-  formatINR,
 } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { SafeImage } from '../components/SafeImage';
 
 export function HomePage() {
-  const { navigate, subscribeNewsletter, newsletterEmail, reviews } = useStore();
+  const { navigate, subscribeNewsletter, newsletterEmail, reviews, products, categories } = useStore();
   const [slideIdx, setSlideIdx] = useState(0);
   const [emailInput, setEmailInput] = useState('');
   const [emailErr, setEmailErr] = useState('');
@@ -40,10 +36,10 @@ export function HomePage() {
   }, []);
 
   const currentSlide = HERO_SLIDES[slideIdx];
-  const homeCategories = CATEGORIES.filter((c) => c.featured).slice(0, 8);
-  const bestSellers = PRODUCTS.filter((p) => p.isBestSeller).slice(0, 8);
-  const newArrivals = PRODUCTS.filter((p) => p.isNewArrival);
-  const communityProducts = PRODUCTS.filter((p) => p.isCommunityProduct).slice(0, 4);
+  const homeCategories = categories.filter((c) => c.featured).slice(0, 8);
+  const bestSellers = products.filter((p) => p.isBestSeller).slice(0, 8);
+  const newArrivals = products.filter((p) => p.isNewArrival);
+  const communityProducts = products.filter((p) => p.isCommunityProduct).slice(0, 4);
 
   const scrollCarousel = (dir: 'left' | 'right') => {
     if (!carouselRef.current) return;
@@ -269,7 +265,7 @@ export function HomePage() {
             onClick={() => navigate('/shop')}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#762D45] hover:underline self-start sm:self-auto"
           >
-            <span>View All {PRODUCTS.length} Products</span>
+            <span>View All {products.length} Products</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -509,7 +505,7 @@ export function HomePage() {
           {reviews.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
               {reviews.slice(0, 3).map((rev) => {
-                const prod = PRODUCTS.find((p) => p.id === rev.productId);
+                const prod = products.find((p) => p.id === rev.productId);
                 return (
                   <div key={rev.id} className="bg-[#FFF9F2] border border-[#E8DFD5] rounded-xl p-5">
                     <div className="flex items-center gap-1 text-[#C6A15B]">

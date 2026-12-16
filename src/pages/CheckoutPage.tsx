@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Info, MessageCircle, ShieldCheck } from 'lucide-react';
-import { BUSINESS_INFO, INDIAN_STATES, PRODUCTS, formatINR } from '../data/catalog';
+import { BUSINESS_INFO, INDIAN_STATES, formatINR } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { CustomerAddress, OrderRecord } from '../types/store';
 
 export function CheckoutPage() {
-  const { cart, cartSubtotal, user, placeOrder, navigate } = useStore();
+  const { cart, cartSubtotal, user, placeOrder, navigate, products } = useStore();
 
   const [form, setForm] = useState<CustomerAddress>({
     fullName: user?.savedAddress?.fullName || user?.name || '',
@@ -22,6 +22,7 @@ export function CheckoutPage() {
   const [deliveryMethod, setDeliveryMethod] = useState<'standard' | 'express'>('standard');
   const [paymentMethod, setPaymentMethod] = useState<OrderRecord['paymentMethod']>('upi');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
 
   const shippingFee =
@@ -33,7 +34,7 @@ export function CheckoutPage() {
 
   const grandTotal = cartSubtotal + shippingFee;
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.fullName.trim()) {
       setError('Please enter your full name.');
@@ -56,8 +57,15 @@ export function CheckoutPage() {
       return;
     }
     setError('');
-    const record = placeOrder({ address: form, paymentMethod, deliveryMethod });
-    setConfirmedOrder(record);
+    setSubmitting(true);
+    try {
+      const record = await placeOrder({ address: form, paymentMethod, deliveryMethod });
+      setConfirmedOrder(record);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit order request.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (confirmedOrder) {
@@ -414,7 +422,7 @@ export function CheckoutPage() {
           <h2 className="font-serif text-xl font-semibold text-[#292929]">Order Review</h2>
           <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
             {cart.map((item, idx) => {
-              const prod = PRODUCTS.find((p) => p.id === item.productId);
+              const prod = products.find((p) => p.id === item.productId);
               if (!prod) return null;
               return (
                 <div key={idx} className="flex justify-between gap-2 text-xs">
@@ -450,9 +458,10 @@ export function CheckoutPage() {
 
           <button
             type="submit"
-            className="w-full py-3 px-5 rounded-xl bg-[#762D45] text-white text-sm font-semibold hover:bg-[#5C2134] transition-colors"
+            disabled={submitting}
+            className="w-full py-3 px-5 rounded-xl bg-[#762D45] text-white text-sm font-semibold hover:bg-[#5C2134] disabled:opacity-60 transition-colors"
           >
-            Submit Order Request
+            {submitting ? 'Recording Order...' : 'Submit Order Request'}
           </button>
         </aside>
       </form>

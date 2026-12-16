@@ -5,12 +5,13 @@ import {
   Heart,
   Menu,
   Search,
+  Shield,
   ShoppingBag,
   Store,
   User,
   X,
 } from 'lucide-react';
-import { BUSINESS_INFO, CATEGORIES, PRODUCTS, formatINR } from '../data/catalog';
+import { BUSINESS_INFO, formatINR } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { CategoryItem } from '../types/store';
 import { SafeImage } from './SafeImage';
@@ -43,6 +44,10 @@ export function Header() {
     wishlist,
     setCartDrawerOpen,
     user,
+    userRole,
+    sellerProfile,
+    products,
+    categories,
   } = useStore();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -52,7 +57,7 @@ export function Header() {
   const searchSuggestions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return PRODUCTS.filter((p) => {
+    return products.filter((p) => {
       const catOk =
         searchCategory === 'all' ||
         p.category.toLowerCase() === searchCategory.toLowerCase();
@@ -63,13 +68,13 @@ export function Header() {
           p.maker.toLowerCase().includes(q))
       );
     }).slice(0, 5);
-  }, [searchQuery, searchCategory]);
+  }, [products, searchQuery, searchCategory]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSearchFocused(false);
     if (searchCategory !== 'all') {
-      const cat = CATEGORIES.find((c) => c.name.toLowerCase() === searchCategory.toLowerCase());
+      const cat = categories.find((c) => c.name.toLowerCase() === searchCategory.toLowerCase());
       if (cat) {
         navigate(`/category/${cat.slug}`);
         return;
@@ -101,6 +106,14 @@ export function Header() {
               className="hover:underline whitespace-nowrap font-medium text-[#F5D9A6]"
             >
               Sell on MagalirMart
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="hover:underline whitespace-nowrap text-[#FFF9F2]/90"
+            >
+              Admin
             </button>
           </div>
         </div>
@@ -146,7 +159,7 @@ export function Header() {
               className="h-10 pl-3 pr-2 bg-[#FBF6EE] text-xs font-medium text-[#292929] border-r border-[#E8DFD5] rounded-l-xl focus:outline-none cursor-pointer"
             >
               <option value="all">All Categories</option>
-              {CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <option key={c.id} value={c.name}>
                   {c.name}
                 </option>
@@ -213,6 +226,28 @@ export function Header() {
             <Headphones className="w-4 h-4" />
             <span>Support</span>
           </button>
+
+          {userRole === 'admin' && (
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-[#762D45] bg-[#DDA6A7]/25 hover:bg-[#DDA6A7]/40 whitespace-nowrap rounded-lg transition-colors"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>Admin Panel</span>
+            </button>
+          )}
+
+          {(userRole === 'seller' || (sellerProfile && userRole !== 'admin')) && (
+            <button
+              type="button"
+              onClick={() => navigate('/seller/dashboard')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-[#315B45] bg-[#315B45]/10 hover:bg-[#315B45]/15 whitespace-nowrap rounded-lg transition-colors"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>Seller</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -286,7 +321,7 @@ export function Header() {
         <div className="max-w-[1440px] mx-auto px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-5 overflow-x-auto no-scrollbar py-2.5">
             {NAV_ITEMS.map((item) => {
-              const catObj = item.slug ? CATEGORIES.find((c) => c.slug === item.slug) : null;
+              const catObj = item.slug ? categories.find((c) => c.slug === item.slug) : null;
               const targetPath = item.path || `/category/${item.slug}`;
               const isActive = currentPath === targetPath;
 
@@ -441,6 +476,28 @@ export function Header() {
               </div>
 
               <div className="pt-4 border-t border-[#E8DFD5] space-y-1">
+                {(userRole === 'seller' || userRole === 'admin' || sellerProfile) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigate('/seller/dashboard');
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-[#315B45] hover:bg-[#F5ECE1]"
+                  >
+                    Seller Dashboard
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate('/admin');
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-[#762D45] hover:bg-[#F5ECE1]"
+                >
+                  Admin Panel
+                </button>
                 <button
                   type="button"
                   onClick={() => {

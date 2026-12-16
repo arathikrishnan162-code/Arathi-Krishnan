@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { CheckCircle2, Info } from 'lucide-react';
-import { CATEGORIES, PRODUCTS } from './data/catalog';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -20,11 +19,12 @@ import {
   TrackOrderPage,
   WishlistPage,
 } from './pages/AccountPages';
+import { AdminDashboardPage, SellerDashboardPage } from './pages/PortalPages';
 import { SellerPage } from './pages/SellerPage';
 import { AboutPage, ContactPage, FaqPage, JournalPage, PolicyPage } from './pages/ContentPages';
 
 function AppShell() {
-  const { currentPath, toast } = useStore();
+  const { currentPath, toast, products, categories } = useStore();
   const cleanPath = currentPath.split('?')[0];
 
   // Dynamic SEO page titles
@@ -33,15 +33,17 @@ function AppShell() {
     if (cleanPath === '/shop') title = 'Shop All Products | MagalirMart';
     else if (cleanPath.startsWith('/category/')) {
       const slug = cleanPath.replace('/category/', '');
-      const cat = CATEGORIES.find((c) => c.slug === slug);
+      const cat = categories.find((c) => c.slug === slug);
       if (cat) title = `${cat.name} | MagalirMart`;
     } else if (cleanPath.startsWith('/product/')) {
       const id = Number(cleanPath.replace('/product/', ''));
-      const prod = PRODUCTS.find((p) => p.id === id);
+      const prod = products.find((p) => p.id === id);
       if (prod) title = `${prod.name} | MagalirMart`;
     } else if (cleanPath === '/cart') title = 'Shopping Bag | MagalirMart';
     else if (cleanPath === '/checkout') title = 'Checkout | MagalirMart';
     else if (cleanPath === '/sell') title = 'Sell on MagalirMart — Grow Your Business';
+    else if (cleanPath === '/seller/dashboard') title = 'Seller Portal | MagalirMart';
+    else if (cleanPath === '/admin') title = 'Admin Console | MagalirMart';
     else if (cleanPath === '/about') title = 'About Us | MagalirMart';
     else if (cleanPath === '/contact') title = 'Contact Us | MagalirMart';
     else if (cleanPath === '/faq') title = 'FAQ | MagalirMart';
@@ -54,7 +56,7 @@ function AppShell() {
     else if (cleanPath === '/register') title = 'Create Account | MagalirMart';
 
     document.title = title;
-  }, [cleanPath]);
+  }, [cleanPath, categories, products]);
 
   const renderPage = () => {
     if (cleanPath === '/' || cleanPath === '') return <HomePage />;
@@ -84,6 +86,8 @@ function AppShell() {
     if (cleanPath === '/privacy-policy') return <PolicyPage type="privacy" />;
     if (cleanPath === '/terms') return <PolicyPage type="terms" />;
     if (cleanPath === '/sell') return <SellerPage />;
+    if (cleanPath === '/seller/dashboard') return <SellerDashboardPage />;
+    if (cleanPath === '/admin') return <AdminDashboardPage />;
     return <HomePage />;
   };
 

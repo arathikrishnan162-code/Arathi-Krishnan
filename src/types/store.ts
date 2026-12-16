@@ -41,6 +41,25 @@ export interface Product {
   isCommunityProduct?: boolean;
   rating?: number;
   reviewCount?: number;
+  availableQty?: number;
+}
+
+export type AppRole = 'customer' | 'seller' | 'admin';
+
+export interface SellerProfileInfo {
+  id: string;
+  user_id: string | null;
+  business_name: string;
+  slug: string;
+  seller_type: string;
+  contact_person: string;
+  phone: string;
+  email: string;
+  location: string;
+  primary_category: string;
+  description: string;
+  sample_image_url: string | null;
+  verification_status: 'pending' | 'approved' | 'suspended';
 }
 
 export interface CartItem {
@@ -78,13 +97,25 @@ export interface OrderRecord {
   paymentMethod: 'upi' | 'card' | 'netbanking' | 'cod';
   deliveryMethod: 'standard' | 'express';
   address: CustomerAddress;
-  status: 'Order Request Recorded' | 'Awaiting Confirmation' | 'Packed by Artisan Unit' | 'Dispatched';
+  status:
+    | 'Order Request Recorded'
+    | 'Awaiting Confirmation'
+    | 'Packed by Artisan Unit'
+    | 'Dispatched'
+    | 'recorded'
+    | 'confirmed'
+    | 'packed'
+    | 'dispatched'
+    | 'delivered'
+    | 'cancelled';
 }
 
 export interface UserProfile {
+  id?: string;
   name: string;
   email: string;
   phone: string;
+  role?: AppRole;
   savedAddress?: CustomerAddress;
 }
 
@@ -110,7 +141,7 @@ export interface SellerApplication {
   description: string;
   sampleImageName?: string;
   submittedAt: string;
-  status: 'Submitted for Onboarding Review';
+  status: 'Submitted for Onboarding Review' | 'pending' | 'approved' | 'suspended';
 }
 
 export interface JournalArticle {

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Filter, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
-import { CATEGORIES, PRODUCTS, formatINR } from '../data/catalog';
+import { formatINR } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 
@@ -9,11 +9,11 @@ interface ShopPageProps {
 }
 
 export function ShopPage({ categorySlug }: ShopPageProps) {
-  const { searchQuery, setSearchQuery, navigate } = useStore();
+  const { searchQuery, setSearchQuery, navigate, products, categories } = useStore();
 
   const activeCategoryObj = useMemo(
-    () => CATEGORIES.find((c) => c.slug === categorySlug),
-    [categorySlug]
+    () => categories.find((c) => c.slug === categorySlug),
+    [categories, categorySlug]
   );
 
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
@@ -48,11 +48,11 @@ export function ShopPage({ categorySlug }: ShopPageProps) {
     setVisibleCount(12);
   }, [activeCategoryObj, categorySlug]);
 
-  const allMakers = useMemo(() => Array.from(new Set(PRODUCTS.map((p) => p.maker))), []);
+  const allMakers = useMemo(() => Array.from(new Set(products.map((p) => p.maker))), [products]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = PRODUCTS.filter((p) => {
+    const list = products.filter((p) => {
       if (categorySlug === 'traditional') {
         const isTrad =
           p.category === 'Traditional Collection' ||
@@ -88,6 +88,7 @@ export function ShopPage({ categorySlug }: ShopPageProps) {
 
     return sorted;
   }, [
+    products,
     categorySlug,
     selectedCategories,
     selectedMakers,
@@ -145,7 +146,7 @@ export function ShopPage({ categorySlug }: ShopPageProps) {
           Categories
         </h3>
         <div className="space-y-2">
-          {CATEGORIES.slice(0, 7).map((cat) => (
+          {categories.slice(0, 7).map((cat) => (
             <label key={cat.id} className="flex items-center gap-2.5 text-sm text-[#292929] cursor-pointer">
               <input
                 type="checkbox"

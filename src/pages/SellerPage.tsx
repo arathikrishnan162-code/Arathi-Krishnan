@@ -8,30 +8,48 @@ import {
   Store,
   TrendingUp,
 } from 'lucide-react';
-import { BUSINESS_INFO, CATEGORIES } from '../data/catalog';
+import { BUSINESS_INFO } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
+import { uploadToSupabaseStorage } from '../lib/supabaseClient';
 import { SellerApplication } from '../types/store';
 
 export function SellerPage() {
-  const { submitSellerApplication, sellerApplications } = useStore();
+  const {
+    submitSellerApplication,
+    sellerApplications,
+    user,
+    userRole,
+    sellerProfile,
+    supabaseConfigured,
+    categories,
+    navigate,
+  } = useStore();
 
-  const [businessName, setBusinessName] = useState('');
-  const [contactPerson, setContactPerson] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [location, setLocation] = useState('');
-  const [category, setCategory] = useState(CATEGORIES[0].name);
-  const [sellerType, setSellerType] =
-    useState<SellerApplication['sellerType']>('Woman Entrepreneur');
-  const [description, setDescription] = useState('');
+  const [businessName, setBusinessName] = useState(sellerProfile?.business_name || '');
+  const [contactPerson, setContactPerson] = useState(
+    sellerProfile?.contact_person || user?.name || ''
+  );
+  const [phone, setPhone] = useState(sellerProfile?.phone || user?.phone || '');
+  const [email, setEmail] = useState(sellerProfile?.email || user?.email || '');
+  const [location, setLocation] = useState(sellerProfile?.location || '');
+  const [category, setCategory] = useState(
+    sellerProfile?.primary_category || categories[0]?.name || 'Handicrafts'
+  );
+  const [sellerType, setSellerType] = useState<SellerApplication['sellerType']>(
+    (sellerProfile?.seller_type as SellerApplication['sellerType']) || 'Woman Entrepreneur'
+  );
+  const [description, setDescription] = useState(sellerProfile?.description || '');
+  const [sampleImageFile, setSampleImageFile] = useState<File | null>(null);
   const [sampleImagePreview, setSampleImagePreview] = useState<string | null>(null);
   const [sampleImageName, setSampleImageName] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submittedApp, setSubmittedApp] = useState<SellerApplication | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setSampleImageFile(file);
     setSampleImageName(file.name);
     const reader = new FileReader();
     reader.onload = () => {
@@ -40,7 +58,7 @@ export function SellerPage() {
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!businessName.trim() || !contactPerson.trim() || !location.trim()) {
       setError('Please enter your business/SHG name, contact person, and city/district.');
@@ -59,27 +77,43 @@ export function SellerPage() {
       return;
     }
 
+    if (supabaseConfigured && !user) {
+      setError('Please sign in or register an account first so your seller profile links securely.');
+      return;
+    }
+
     setError('');
-    const record = submitSellerApplication({
-      businessName: businessName.trim(),
-      contactPerson: contactPerson.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      location: location.trim(),
-      category,
-      sellerType,
-      description: description.trim(),
-      sampleImageName: sampleImageName || undefined,
-    });
-    setSubmittedApp(record);
-    setBusinessName('');
-    setContactPerson('');
-    setPhone('');
-    setEmail('');
-    setLocation('');
-    setDescription('');
-    setSampleImagePreview(null);
-    setSampleImageName('');
+    setSubmitting(true);
+    try {
+      let sampleImageUrl: string | undefined;
+      if (sampleImageFile && supabaseConfigured && user?.id) {
+        const uploaded = await uploadToSupabaseStorage('seller-samples', user.id, sampleImageFile);
+        if (uploaded.path) {
+          sampleImageUrl = uploaded.path;
+        }
+      }
+
+      const record = await submitSellerApplication({
+        businessName: businessName.trim(),
+        contactPerson: contactPerson.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        location: location.trim(),
+        category,
+        sellerType,
+        description: description.trim(),
+        sampleImageName: sampleImageName || undefined,
+        sampleImageUrl,
+      });
+      setSubmittedApp(record);
+      setSampleImageFile(null);
+      setSampleImagePreview(null);
+      setSampleImageName('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit seller application.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const sellerBenefits = [
@@ -121,6 +155,17 @@ export function SellerPage() {
             Group (SHG)? Express your interest to partner with MagalirMart and bring your authentic
             creations to conscious households across India.
           </p>
+          {(userRole === 'seller' || userRole === 'admin' || sellerProfile) && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => navigate('/seller/dashboard')}
+                className="px-5 py-2.5 rounded-lg bg-[#FFF9F2] text-[#762D45] text-sm font-semibold hover:bg-white transition-colors"
+              >
+                Open Seller Portal
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-5 bg-white/10 border border-white/20 rounded-xl p-6 space-y-3">
@@ -129,9 +174,9 @@ export function SellerPage() {
             <span>Onboarding Process</span>
           </div>
           <ol className="space-y-2 text-sm text-white/90 list-decimal list-inside">
-            <li>Submit your business profile & sample product photo below.</li>
+            <li>Sign in and submit your business profile & sample product photo below.</li>
             <li>Our Kanniyakumari team reviews quality & craft alignment.</li>
-            <li>We contact you via phone/WhatsApp to complete live seller verification.</li>
+            <li>Once approved, manage products, stock, and orders in your Seller Portal.</li>
           </ol>
         </div>
       </section>
@@ -152,7 +197,7 @@ export function SellerPage() {
         })}
       </section>
 
-      {/* Form + Recent Submissions */}
+      {/* Form + Direct Help */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-7 bg-white border border-[#E8DFD5] rounded-2xl p-6 sm:p-8">
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#292929]">
@@ -162,6 +207,39 @@ export function SellerPage() {
             Submitting this form records your interest for manual verification by MagalirMart—no
             automatic store activation occurs without team review.
           </p>
+
+          {supabaseConfigured && !user && (
+            <div className="mt-4 p-4 rounded-xl bg-[#FFF9F2] border border-[#E8DFD5] flex flex-wrap items-center justify-between gap-3 text-xs text-[#4A433E]">
+              <span>Sign in with your email to link your seller application to your account.</span>
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="px-3.5 py-1.5 rounded-lg bg-[#762D45] text-white font-semibold"
+              >
+                Sign In / Register
+              </button>
+            </div>
+          )}
+
+          {sellerProfile && (
+            <div className="mt-5 p-4 rounded-xl bg-[#315B45]/10 border border-[#315B45]/30 text-sm text-[#292929] flex items-start justify-between gap-3">
+              <div>
+                <p className="font-semibold text-[#315B45]">
+                  Seller Profile Status: {sellerProfile.verification_status.toUpperCase()}
+                </p>
+                <p className="text-xs text-[#4A433E] mt-1">
+                  {sellerProfile.business_name} · {sellerProfile.location}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/seller/dashboard')}
+                className="px-3.5 py-1.5 rounded-lg bg-[#315B45] text-white text-xs font-semibold shrink-0"
+              >
+                Seller Portal
+              </button>
+            </div>
+          )}
 
           {submittedApp && (
             <div className="mt-5 p-4 rounded-xl bg-[#315B45]/10 border border-[#315B45]/30 text-sm text-[#292929] flex items-start gap-3">
@@ -272,7 +350,7 @@ export function SellerPage() {
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#D9CEC2] bg-[#FFF9F2] text-sm focus:outline-none focus:border-[#762D45]"
                 >
-                  {CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <option key={c.id} value={c.name}>
                       {c.name}
                     </option>
@@ -323,14 +401,14 @@ export function SellerPage() {
 
             <button
               type="submit"
-              className="w-full sm:w-auto px-7 py-3 rounded-xl bg-[#762D45] text-white text-sm font-semibold hover:bg-[#5C2134] transition-colors"
+              disabled={submitting}
+              className="w-full sm:w-auto px-7 py-3 rounded-xl bg-[#762D45] text-white text-sm font-semibold hover:bg-[#5C2134] disabled:opacity-60 transition-colors"
             >
-              Submit Seller Application
+              {submitting ? 'Submitting...' : 'Submit Seller Application'}
             </button>
           </form>
         </div>
 
-        {/* Direct Seller Help & Recorded Applications */}
         <aside className="lg:col-span-5 space-y-5">
           <div className="bg-[#FFF9F2] border border-[#E8DFD5] rounded-2xl p-6 space-y-3">
             <h3 className="font-serif text-xl font-semibold text-[#292929]">

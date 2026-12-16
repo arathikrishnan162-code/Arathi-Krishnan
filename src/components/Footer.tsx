@@ -4,7 +4,7 @@ import { BUSINESS_INFO, CATEGORIES } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 
 export function Footer() {
-  const { navigate, subscribeNewsletter, newsletterEmail } = useStore();
+  const { navigate, subscribeNewsletter, newsletterEmail, categories } = useStore();
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
 
@@ -58,7 +58,7 @@ export function Footer() {
             Shop Categories
           </h3>
           <ul className="space-y-2 text-sm text-[#E8DFD5]/80">
-            {CATEGORIES.slice(0, 8).map((cat) => (
+            {(categories.length > 0 ? categories : CATEGORIES).slice(0, 8).map((cat) => (
               <li key={cat.id}>
                 <button
                   type="button"
@@ -114,6 +114,13 @@ export function Footer() {
               className="col-span-2 text-left text-[#F5D9A6] font-medium hover:underline pt-1"
             >
               Sell on MagalirMart (Women & SHGs) →
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="col-span-2 text-left text-[#E8DFD5]/75 hover:text-white hover:underline text-xs pt-0.5"
+            >
+              Admin Panel
             </button>
           </div>
         </div>

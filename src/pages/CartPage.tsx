@@ -1,11 +1,11 @@
 import React from 'react';
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
-import { BUSINESS_INFO, PRODUCTS, formatINR } from '../data/catalog';
+import { BUSINESS_INFO, formatINR } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { SafeImage } from '../components/SafeImage';
 
 export function CartPage() {
-  const { cart, cartSubtotal, updateCartQuantity, removeFromCart, navigate } = useStore();
+  const { cart, cartSubtotal, updateCartQuantity, removeFromCart, navigate, products } = useStore();
 
   const standardShipping =
     cartSubtotal === 0 || cartSubtotal >= BUSINESS_INFO.freeShippingThreshold
@@ -42,7 +42,7 @@ export function CartPage() {
           {/* Items */}
           <div className="lg:col-span-8 space-y-4">
             {cart.map((item, idx) => {
-              const prod = PRODUCTS.find((p) => p.id === item.productId);
+              const prod = products.find((p) => p.id === item.productId);
               if (!prod) return null;
               const optSummary = item.selectedOptions
                 ? Object.entries(item.selectedOptions)
