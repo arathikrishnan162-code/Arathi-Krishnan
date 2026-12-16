@@ -38,6 +38,9 @@ interface StoreContextValue {
   accessToken: string | null;
   adminToken: string | null;
   adminEmail: string | null;
+  isStaticPreviewAdmin: boolean;
+  staticAdminClaimed: boolean;
+  syncPreviewCatalog: (nextProducts?: Product[], nextCategories?: CategoryItem[]) => void;
   userRole: AppRole;
   permissions: string[];
   sellerProfile: SellerProfileInfo | null;
@@ -146,6 +149,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [staticPreviewCred, setStaticPreviewCred] = useState<{
+    email: string;
+    saltHex: string;
+    hashHex: string;
+  } | null>(null);
   const [userRole, setUserRole] = useState<AppRole>('customer');
   const [permissions, setPermissions] = useState<string[]>([]);
   const [sellerProfile, setSellerProfile] = useState<SellerProfileInfo | null>(null);
@@ -635,10 +643,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     showToast(`Account profile created for ${profile.name}.`);
   };
 
+  const hashPreviewSecret = async (password: string, saltHex: string): Promise<string> => {
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode(`${saltHex}:${password}`);
+    const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  };
+
+  const syncPreviewCatalog = useCallback(
+    (nextProducts?: Product[], nextCategories?: CategoryItem[]) => {
+      if (nextProducts) setProducts(nextProducts);
+      if (nextCategories) setCategories(nextCategories);
+    },
+    []
+  );
+
   const postAdminAuthJson = async (
     url: string,
     payload: { email: string; password: string }
-  ): Promise<{ ok: boolean; status: number; data: Record<string, unknown>; error?: string }> => {
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    nonJson?: boolean;
+    data: Record<string, unknown>;
+    error?: string;
+  }> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await fetch(url, {
@@ -663,15 +694,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         } catch {
           const redirectedToAuth =
             res.redirected ||
-            text.toLowerCase().includes('accounts.google.com') ||
-            text.toLowerCase().includes('sign in');
+            text.toLowerCase().includes('accounts.google.com');
           return {
             ok: false,
             status: res.status,
+            nonJson: true,
             data: {},
             error: redirectedToAuth
               ? 'Your browser session expired on this device. Please refresh the page and try again.'
-              : `Backend API returned an unexpected response (HTTP ${res.status}). Refresh the page or open the Development App URL.`,
+              : `Backend API returned an unexpected response (HTTP ${res.status}).`,
           };
         }
 
@@ -686,7 +717,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           status: 0,
           data: {},
           error:
-            'Could not reach the MagalirMart server. Please refresh the page, check your connection, or open the Development App URL.',
+            'Could not reach the MagalirMart server. Please refresh the page or check your connection.',
         };
       }
     }
@@ -694,34 +725,87 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const claimAdminAccess = async (email: string, password: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
     const res = await postAdminAuthJson('/api/admin/auth/claim', {
-      email: email.trim(),
-      password,
-    });
-    if (!res.ok || typeof res.data.token !== 'string') {
-      return {
-        ok: false,
-        error: res.error || (typeof res.data.error === 'string' ? res.data.error : 'Unable to set up admin access.'),
-      };
-    }
-    setAdminToken(res.data.token);
-    setAdminEmail(
-      typeof res.data.email === 'string' ? res.data.email : email.trim().toLowerCase()
-    );
-    showToast('Admin access configured and signed in.');
-    return { ok: true };
-  };
-
-  const signInAdmin = async (email: string, password: string) => {
-    const res = await postAdminAuthJson('/api/admin/auth/login', {
-      email: email.trim(),
+      email: normalizedEmail,
       password,
     });
     if (res.ok && typeof res.data.token === 'string') {
       setAdminToken(res.data.token);
       setAdminEmail(
-        typeof res.data.email === 'string' ? res.data.email : email.trim().toLowerCase()
+        typeof res.data.email === 'string' ? res.data.email : normalizedEmail
       );
+      showToast('Admin access configured and signed in.');
+      return { ok: true };
+    }
+
+    // Static hosting fallback (e.g., Shared App URL serving static dist/ without Express /api)
+    const staticHostMissingApi =
+      (res.status === 404 || res.status === 405 || res.nonJson) &&
+      typeof res.data.error !== 'string';
+
+    if (staticHostMissingApi && !supabaseConfigured) {
+      if (staticPreviewCred) {
+        return {
+          ok: false,
+          error: 'Admin access has already been claimed for this preview session. Sign in instead.',
+        };
+      }
+      const saltArr = window.crypto.getRandomValues(new Uint8Array(16));
+      const saltHex = Array.from(saltArr)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      const hashHex = await hashPreviewSecret(password, saltHex);
+      setStaticPreviewCred({ email: normalizedEmail, saltHex, hashHex });
+      setAdminToken('static_preview_admin');
+      setAdminEmail(normalizedEmail);
+      showToast('Admin Panel opened in Preview Mode.');
+      return { ok: true };
+    }
+
+    return {
+      ok: false,
+      error:
+        res.error ||
+        (typeof res.data.error === 'string' ? res.data.error : 'Unable to set up admin access.'),
+    };
+  };
+
+  const signInAdmin = async (email: string, password: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const res = await postAdminAuthJson('/api/admin/auth/login', {
+      email: normalizedEmail,
+      password,
+    });
+    if (res.ok && typeof res.data.token === 'string') {
+      setAdminToken(res.data.token);
+      setAdminEmail(
+        typeof res.data.email === 'string' ? res.data.email : normalizedEmail
+      );
+      showToast('Signed in to MagalirMart Admin Panel.');
+      return { ok: true };
+    }
+
+    const staticHostMissingApi =
+      (res.status === 404 || res.status === 405 || res.nonJson) &&
+      typeof res.data.error !== 'string';
+
+    if (staticHostMissingApi && !supabaseConfigured) {
+      if (!staticPreviewCred) {
+        return {
+          ok: false,
+          error: 'No preview admin password set yet. Complete the initial setup first.',
+        };
+      }
+      const candidateHash = await hashPreviewSecret(password, staticPreviewCred.saltHex);
+      if (
+        normalizedEmail !== staticPreviewCred.email ||
+        candidateHash !== staticPreviewCred.hashHex
+      ) {
+        return { ok: false, error: 'Invalid admin email or password.' };
+      }
+      setAdminToken('static_preview_admin');
+      setAdminEmail(normalizedEmail);
       showToast('Signed in to MagalirMart Admin Panel.');
       return { ok: true };
     }
@@ -1023,6 +1107,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         accessToken,
         adminToken,
         adminEmail,
+        isStaticPreviewAdmin: adminToken === 'static_preview_admin',
+        staticAdminClaimed: staticPreviewCred !== null,
+        syncPreviewCatalog,
         userRole: adminToken ? 'admin' : userRole,
         permissions,
         sellerProfile,

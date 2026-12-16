@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -765,6 +765,13 @@ export function AdminDashboardPage() {
     accessToken,
     adminToken,
     adminEmail,
+    isStaticPreviewAdmin,
+    staticAdminClaimed,
+    syncPreviewCatalog,
+    products: storeProducts,
+    categories: storeCategories,
+    orders: storeOrders,
+    sellerApplications,
     authLoading,
     supabaseConfigured,
     refreshCatalog,
@@ -782,12 +789,14 @@ export function AdminDashboardPage() {
     envConfigured: boolean;
     claimed: boolean;
     apiReachable: boolean;
+    staticPreview: boolean;
     statusError: string;
   }>({
     loaded: false,
     envConfigured: false,
     claimed: false,
     apiReachable: true,
+    staticPreview: false,
     statusError: '',
   });
   const [loginEmail, setLoginEmail] = useState('');
@@ -864,11 +873,23 @@ export function AdminDashboardPage() {
         const contentType = res.headers.get('content-type') || '';
         const text = await res.text();
         if (!res.ok || !contentType.includes('application/json')) {
+          if (!supabaseConfigured && (res.status === 404 || res.status === 405 || !contentType.includes('application/json'))) {
+            setAuthStatus({
+              loaded: true,
+              envConfigured: false,
+              claimed: staticAdminClaimed,
+              apiReachable: false,
+              staticPreview: true,
+              statusError: '',
+            });
+            return;
+          }
           setAuthStatus({
             loaded: true,
             envConfigured: false,
             claimed: false,
             apiReachable: false,
+            staticPreview: false,
             statusError: res.redirected
               ? 'Session expired on this device. Please refresh this page.'
               : `Backend API unreachable (HTTP ${res.status}). Refresh the page or open the Development App URL.`,
@@ -881,6 +902,7 @@ export function AdminDashboardPage() {
           envConfigured: Boolean(data.envConfigured),
           claimed: Boolean(data.claimed),
           apiReachable: true,
+          staticPreview: false,
           statusError: '',
         });
         return;
@@ -889,88 +911,366 @@ export function AdminDashboardPage() {
           await new Promise((r) => window.setTimeout(r, 1200));
           continue;
         }
+        if (!supabaseConfigured) {
+          setAuthStatus({
+            loaded: true,
+            envConfigured: false,
+            claimed: staticAdminClaimed,
+            apiReachable: false,
+            staticPreview: true,
+            statusError: '',
+          });
+          return;
+        }
         setAuthStatus({
           loaded: true,
           envConfigured: false,
           claimed: false,
           apiReachable: false,
+          staticPreview: false,
           statusError:
             'Cannot connect to the MagalirMart server right now. Check your connection or refresh the page.',
         });
       }
     }
-  }, []);
+  }, [supabaseConfigured, staticAdminClaimed]);
+
+  const staticHydratedRef = useRef(false);
 
   useEffect(() => {
     if (!effectiveAdminToken) {
+      staticHydratedRef.current = false;
       void loadAuthStatus();
     }
   }, [effectiveAdminToken, loadAuthStatus]);
 
-  const loadOverview = useCallback(async () => {
-    if (!effectiveAdminToken) return;
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/admin/overview', {
-        headers: { Authorization: `Bearer ${effectiveAdminToken}` },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (res.status === 401 && adminToken) {
-          await signOutAdmin();
-        }
-        setError(data.error || 'Unable to load admin overview.');
+  const hydrateStaticPreview = useCallback(() => {
+    const mappedCats: AdminCategoryRow[] = storeCategories.map((c, idx) => ({
+      id: c.id,
+      slug: c.slug,
+      name: c.name,
+      description: c.description,
+      image_url: c.image,
+      subcategories: c.subcategories,
+      is_featured: Boolean(c.featured),
+      sort_order: idx + 1,
+    }));
+
+    const sellerMap = new Map<string, AdminSellerRow>();
+    for (const p of storeProducts) {
+      const makerName = p.maker || 'MagalirMart Artisan Partner';
+      const sid = `seller-${makerName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
+      if (!sellerMap.has(sid)) {
+        sellerMap.set(sid, {
+          id: sid,
+          user_id: null,
+          business_name: makerName,
+          seller_type: p.isCommunityProduct ? 'Self-Help Group (SHG)' : 'Woman Entrepreneur',
+          contact_person: 'Artisan Coordinator',
+          phone: '+91 94884 11855',
+          email: 'sellers@magalirmart.in',
+          location: p.origin || 'Tamil Nadu',
+          primary_category: p.category,
+          description: `Verified maker collective for ${p.category}.`,
+          verification_status: 'approved',
+          created_at: new Date().toISOString(),
+        });
+      }
+    }
+    for (const app of sellerApplications) {
+      if (!sellerMap.has(app.id)) {
+        sellerMap.set(app.id, {
+          id: app.id,
+          user_id: null,
+          business_name: app.businessName,
+          seller_type: app.sellerType,
+          contact_person: app.contactPerson,
+          phone: app.phone,
+          email: app.email,
+          location: app.location,
+          primary_category: app.category,
+          description: app.description,
+          verification_status:
+            app.status === 'approved' || app.status === 'suspended' ? app.status : 'pending',
+          created_at: app.submittedAt,
+        });
+      }
+    }
+    const mappedSellers = Array.from(sellerMap.values());
+
+    const mappedProducts: AdminProductRow[] = storeProducts.map((p) => {
+      const sid = `seller-${(p.maker || 'MagalirMart Artisan Partner')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .slice(0, 32)}`;
+      const cat = storeCategories.find((c) => c.name === p.category) || storeCategories[0];
+      return {
+        id: p.id,
+        slug: p.slug,
+        seller_id: sid,
+        category_id: cat?.id || '',
+        name: p.name,
+        price_inr: p.price,
+        original_price_inr: p.originalPrice ?? null,
+        subcategory: p.subcategory,
+        origin: p.origin,
+        is_active: true,
+        is_best_seller: Boolean(p.isBestSeller),
+        is_new_arrival: Boolean(p.isNewArrival),
+        is_community_product: Boolean(p.isCommunityProduct),
+        seller_profiles: { business_name: p.maker },
+        categories: cat ? { id: cat.id, name: cat.name, slug: cat.slug } : null,
+      };
+    });
+
+    const mappedInventory: AdminInventoryRow[] = storeProducts.map((p, idx) => ({
+      id: `inv-${p.id}`,
+      product_id: p.id,
+      stock_qty: typeof p.availableQty === 'number' ? p.availableQty : idx % 5 === 0 ? 4 : 18,
+      reserved_qty: 0,
+      low_stock_threshold: 5,
+      products: { name: p.name, price_inr: p.price },
+      seller_profiles: { business_name: p.maker },
+    }));
+
+    const mappedOrders: AdminOrderRow[] =
+      storeOrders.length > 0
+        ? storeOrders.map((o) => ({
+            id: o.orderId,
+            order_number: o.orderId,
+            customer_email: o.address.email || 'customer@magalirmart.in',
+            subtotal_inr: typeof o.subtotal === 'number' ? o.subtotal : o.total,
+            shipping_fee_inr: typeof o.shippingFee === 'number' ? o.shippingFee : 0,
+            total_inr: o.total,
+            payment_method: o.paymentMethod,
+            payment_status: o.paymentMethod === 'cod' ? 'cod_pending' : 'paid',
+            delivery_method: o.deliveryMethod || 'Standard Delivery',
+            order_status: o.status === 'Order Request Recorded' ? 'recorded' : String(o.status),
+            created_at: o.createdAt,
+            shipping_address: {
+              fullName: o.address.fullName,
+              phone: o.address.phone,
+              houseNo: o.address.houseNo,
+              street: o.address.street,
+              city: o.address.city,
+              state: o.address.state,
+              pincode: o.address.pincode,
+            },
+            order_items: o.items.map((oi, i) => ({
+              id: `${o.orderId}-${i}`,
+              product_id: oi.productId,
+              product_name_snapshot: oi.name,
+              unit_price_inr: oi.price,
+              quantity: oi.quantity,
+              fulfillment_status: 'recorded',
+            })),
+          }))
+        : [
+            {
+              id: 'ord-preview-1',
+              order_number: 'MM-482910',
+              customer_email: 'lakshmi.nair@example.in',
+              subtotal_inr: 1598,
+              shipping_fee_inr: 0,
+              total_inr: 1598,
+              payment_method: 'upi',
+              payment_status: 'paid',
+              delivery_method: 'Standard Delivery',
+              order_status: 'confirmed',
+              created_at: new Date().toISOString(),
+              shipping_address: {
+                fullName: 'Lakshmi Nair',
+                phone: '9840123456',
+                houseNo: '42B',
+                street: 'Temple West Street',
+                city: 'Madurai',
+                state: 'Tamil Nadu',
+                pincode: '625001',
+              },
+              order_items: [
+                {
+                  id: 'oi-preview-1',
+                  product_id: 1,
+                  product_name_snapshot: 'Kumari Pattu Saree',
+                  unit_price_inr: 799,
+                  quantity: 2,
+                  fulfillment_status: 'confirmed',
+                },
+              ],
+            },
+          ];
+
+    const mappedUsers: AdminUserRow[] = [
+      {
+        id: 'usr-preview-admin',
+        email: adminEmail || 'admin@magalirmart.in',
+        full_name: 'MagalirMart Administrator',
+        phone: '+91 94884 11855',
+        role: 'admin',
+        is_active: true,
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: 'usr-preview-seller',
+        email: 'weavers@magalirmart.in',
+        full_name: 'Meenakshi Sundaram',
+        phone: '+91 94884 11855',
+        role: 'seller',
+        is_active: true,
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: 'usr-preview-customer',
+        email: 'lakshmi.nair@example.in',
+        full_name: 'Lakshmi Nair',
+        phone: '+91 98401 23456',
+        role: 'customer',
+        is_active: true,
+        created_at: new Date().toISOString(),
+      },
+    ];
+
+    const totalRev = mappedOrders
+      .filter((o) => o.order_status !== 'cancelled')
+      .reduce((sum, o) => sum + o.total_inr, 0);
+
+    setPreviewMode(true);
+    setCategories(mappedCats);
+    setSellers(mappedSellers);
+    setProducts(mappedProducts);
+    setInventory(mappedInventory);
+    setOrders(mappedOrders);
+    setUsers(mappedUsers);
+    setMetrics({
+      totalRevenueInr: totalRev,
+      totalOrdersCount: mappedOrders.length,
+      pendingOrdersCount: mappedOrders.filter((o) =>
+        ['recorded', 'confirmed', 'packed'].includes(o.order_status)
+      ).length,
+      pendingSellersCount: mappedSellers.filter((s) => s.verification_status === 'pending').length,
+      approvedSellersCount: mappedSellers.filter((s) => s.verification_status === 'approved').length,
+      activeProductsCount: mappedProducts.filter((p) => p.is_active).length,
+      lowStockCount: mappedInventory.filter((i) => i.stock_qty - i.reserved_qty <= i.low_stock_threshold).length,
+      totalUsersCount: mappedUsers.length,
+    });
+
+    const nextInvDrafts: Record<string, { stock: string; threshold: string }> = {};
+    for (const inv of mappedInventory) {
+      nextInvDrafts[inv.id] = {
+        stock: String(inv.stock_qty),
+        threshold: String(inv.low_stock_threshold),
+      };
+    }
+    setInvDrafts(nextInvDrafts);
+
+    const nextPriceDrafts: Record<number, { price: string; orig: string }> = {};
+    for (const p of mappedProducts) {
+      nextPriceDrafts[p.id] = {
+        price: String(p.price_inr),
+        orig: p.original_price_inr ? String(p.original_price_inr) : '',
+      };
+    }
+    setPriceDrafts(nextPriceDrafts);
+
+    setProdSellerId((prev) => prev || (mappedSellers.length > 0 ? mappedSellers[0].id : ''));
+    setProdCategoryId((prev) => prev || (mappedCats.length > 0 ? mappedCats[0].id : ''));
+  }, [storeCategories, storeProducts, storeOrders, sellerApplications, adminEmail]);
+
+  const loadOverview = useCallback(
+    async (forceStatic = false) => {
+      if (!effectiveAdminToken) return;
+      if (isStaticPreviewAdmin) {
+        if (!forceStatic && staticHydratedRef.current) return;
+        staticHydratedRef.current = true;
+        hydrateStaticPreview();
         return;
       }
-      setPreviewMode(Boolean(data.previewMode));
-      setMetrics(data.metrics || null);
-      setSellers(data.sellers || []);
-      setOrders(data.orders || []);
-      setInventory(data.inventory || []);
-      setUsers(data.users || []);
-      setProducts(data.products || []);
-      setCategories(data.categories || []);
 
-      const nextInvDrafts: Record<string, { stock: string; threshold: string }> = {};
-      for (const inv of data.inventory || []) {
-        nextInvDrafts[inv.id] = {
-          stock: String(inv.stock_qty),
-          threshold: String(inv.low_stock_threshold),
-        };
-      }
-      setInvDrafts(nextInvDrafts);
+      setLoading(true);
+      setError('');
+      try {
+        const res = await fetch('/api/admin/overview', {
+          headers: { Authorization: `Bearer ${effectiveAdminToken}` },
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (res.status === 401 && adminToken) {
+            await signOutAdmin();
+          }
+          setError(data.error || 'Unable to load admin overview.');
+          return;
+        }
+        setPreviewMode(Boolean(data.previewMode));
+        setMetrics(data.metrics || null);
+        setSellers(data.sellers || []);
+        setOrders(data.orders || []);
+        setInventory(data.inventory || []);
+        setUsers(data.users || []);
+        setProducts(data.products || []);
+        setCategories(data.categories || []);
 
-      const nextPriceDrafts: Record<number, { price: string; orig: string }> = {};
-      for (const p of data.products || []) {
-        nextPriceDrafts[p.id] = {
-          price: String(p.price_inr),
-          orig: p.original_price_inr ? String(p.original_price_inr) : '',
-        };
-      }
-      setPriceDrafts(nextPriceDrafts);
+        const nextInvDrafts: Record<string, { stock: string; threshold: string }> = {};
+        for (const inv of data.inventory || []) {
+          nextInvDrafts[inv.id] = {
+            stock: String(inv.stock_qty),
+            threshold: String(inv.low_stock_threshold),
+          };
+        }
+        setInvDrafts(nextInvDrafts);
 
-      if (!prodSellerId && Array.isArray(data.sellers)) {
-        const firstApproved = data.sellers.find(
-          (s: AdminSellerRow) => s.verification_status === 'approved'
-        );
-        if (firstApproved) setProdSellerId(firstApproved.id);
+        const nextPriceDrafts: Record<number, { price: string; orig: string }> = {};
+        for (const p of data.products || []) {
+          nextPriceDrafts[p.id] = {
+            price: String(p.price_inr),
+            orig: p.original_price_inr ? String(p.original_price_inr) : '',
+          };
+        }
+        setPriceDrafts(nextPriceDrafts);
+
+        if (Array.isArray(data.sellers)) {
+          const firstApproved = data.sellers.find(
+            (s: AdminSellerRow) => s.verification_status === 'approved'
+          );
+          if (firstApproved) {
+            setProdSellerId((prev) => prev || firstApproved.id);
+          }
+        }
+        if (Array.isArray(data.categories) && data.categories.length > 0) {
+          setProdCategoryId((prev) => prev || data.categories[0].id);
+        }
+      } catch {
+        setError('Network error loading admin data.');
+      } finally {
+        setLoading(false);
       }
-      if (!prodCategoryId && Array.isArray(data.categories) && data.categories.length > 0) {
-        setProdCategoryId(data.categories[0].id);
-      }
-    } catch {
-      setError('Network error loading admin data.');
-    } finally {
-      setLoading(false);
-    }
-  }, [effectiveAdminToken, adminToken, signOutAdmin, prodSellerId, prodCategoryId]);
+    },
+    [effectiveAdminToken, isStaticPreviewAdmin, hydrateStaticPreview, adminToken, signOutAdmin]
+  );
 
   useEffect(() => {
     if (effectiveAdminToken) {
       void loadOverview();
     }
   }, [effectiveAdminToken, loadOverview]);
+
+  useEffect(() => {
+    if (!isStaticPreviewAdmin || !staticHydratedRef.current) return;
+    const totalRev = orders
+      .filter((o) => o.order_status !== 'cancelled')
+      .reduce((sum, o) => sum + o.total_inr, 0);
+    setMetrics({
+      totalRevenueInr: totalRev,
+      totalOrdersCount: orders.length,
+      pendingOrdersCount: orders.filter((o) =>
+        ['recorded', 'confirmed', 'packed'].includes(o.order_status)
+      ).length,
+      pendingSellersCount: sellers.filter((s) => s.verification_status === 'pending').length,
+      approvedSellersCount: sellers.filter((s) => s.verification_status === 'approved').length,
+      activeProductsCount: products.filter((p) => p.is_active).length,
+      lowStockCount: inventory.filter((i) => i.stock_qty - i.reserved_qty <= i.low_stock_threshold).length,
+      totalUsersCount: users.length,
+    });
+  }, [isStaticPreviewAdmin, orders, sellers, products, inventory, users]);
 
   const filteredSellers = useMemo(() => {
     const q = sellerSearch.trim().toLowerCase();
@@ -1104,7 +1404,13 @@ export function AdminDashboardPage() {
             </p>
           </div>
 
-          {!authStatus.apiReachable && authStatus.statusError && (
+          {authStatus.staticPreview && !supabaseConfigured && (
+            <div className="p-3 rounded-xl bg-[#FFF9F2] border border-[#C6A15B]/60 text-xs text-[#4A433E]">
+              Static Preview Mode — claim your Admin Email & Password below to open the console and manage catalog records in this session.
+            </div>
+          )}
+
+          {!authStatus.apiReachable && !authStatus.staticPreview && authStatus.statusError && (
             <div className="p-3 rounded-xl bg-[#FFF9F2] border border-[#C6A15B] text-xs text-[#4A433E] space-y-2">
               <p className="font-medium text-[#762D45]">{authStatus.statusError}</p>
               <button
@@ -1202,6 +1508,14 @@ export function AdminDashboardPage() {
   }
 
   const updateSellerStatus = async (sellerId: string, status: 'pending' | 'approved' | 'suspended') => {
+    if (isStaticPreviewAdmin) {
+      setSellers((prev) =>
+        prev.map((s) => (s.id === sellerId ? { ...s, verification_status: status } : s))
+      );
+      showToast(`Seller marked ${status}.`);
+      return;
+    }
+
     const res = await fetch(`/api/admin/sellers/${sellerId}/status`, {
       method: 'PATCH',
       headers: {
@@ -1228,6 +1542,91 @@ export function AdminDashboardPage() {
     setError('');
     setSavingProduct(true);
     try {
+      if (isStaticPreviewAdmin) {
+        const nextId = Math.max(100, ...products.map((p) => p.id), ...storeProducts.map((p) => p.id)) + 1;
+        const sellerObj = sellers.find((s) => s.id === prodSellerId);
+        const catObj = categories.find((c) => c.id === prodCategoryId);
+        const priceNum = Number(prodPrice);
+        const origNum = prodOrigPrice ? Number(prodOrigPrice) : null;
+        const stockNum = Math.max(0, Math.floor(Number(prodStock || 10)));
+        const slug = `${prodName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${nextId}`;
+
+        const newAdminProd: AdminProductRow = {
+          id: nextId,
+          slug,
+          seller_id: prodSellerId,
+          category_id: prodCategoryId,
+          name: prodName.trim(),
+          price_inr: priceNum,
+          original_price_inr: origNum,
+          subcategory: prodSubcategory.trim(),
+          origin: prodOrigin.trim() || 'Tamil Nadu',
+          is_active: true,
+          is_best_seller: prodBestSeller,
+          is_new_arrival: prodNewArrival,
+          is_community_product: prodCommunity,
+          seller_profiles: sellerObj ? { business_name: sellerObj.business_name } : null,
+          categories: catObj ? { id: catObj.id, name: catObj.name, slug: catObj.slug } : null,
+        };
+        const newInv: AdminInventoryRow = {
+          id: `inv-${nextId}`,
+          product_id: nextId,
+          stock_qty: stockNum,
+          reserved_qty: 0,
+          low_stock_threshold: 5,
+          products: { name: newAdminProd.name, price_inr: priceNum },
+          seller_profiles: sellerObj ? { business_name: sellerObj.business_name } : null,
+        };
+
+        setProducts((prev) => [newAdminProd, ...prev]);
+        setPriceDrafts((prev) => ({
+          ...prev,
+          [nextId]: { price: String(priceNum), orig: origNum ? String(origNum) : '' },
+        }));
+        setInventory((prev) => [newInv, ...prev]);
+        setInvDrafts((prev) => ({
+          ...prev,
+          [newInv.id]: { stock: String(stockNum), threshold: '5' },
+        }));
+        syncPreviewCatalog([
+          {
+            id: nextId,
+            slug,
+            name: prodName.trim(),
+            price: priceNum,
+            originalPrice: origNum ?? undefined,
+            category: catObj?.name || 'Handicrafts',
+            subcategory: prodSubcategory.trim(),
+            collectionTags: [],
+            maker: sellerObj?.business_name || 'MagalirMart Artisan Partner',
+            origin: prodOrigin.trim() || 'Tamil Nadu',
+            inStock: stockNum > 0,
+            stockLabel: stockNum > 0 ? 'In Stock' : 'Out of Stock',
+            availableQty: stockNum,
+            images: ['/assets/catalog/prod-60-palm-basket-1.jpg'],
+            shortDescription: prodShortDesc.trim() || prodName.trim(),
+            description: prodDesc.trim() || prodShortDesc.trim() || prodName.trim(),
+            specifications: [],
+            isBestSeller: prodBestSeller,
+            isNewArrival: prodNewArrival,
+            isCommunityProduct: prodCommunity,
+          },
+          ...storeProducts,
+        ]);
+
+        setProdName('');
+        setProdSubcategory('');
+        setProdPrice('');
+        setProdOrigPrice('');
+        setProdStock('10');
+        setProdShortDesc('');
+        setProdDesc('');
+        setProdImageFile(null);
+        setShowAddProduct(false);
+        showToast('Product added to preview catalog.');
+        return;
+      }
+
       let imageUrl: string | undefined;
       if (prodImageFile && supabaseConfigured) {
         const uploaded = await uploadToSupabaseStorage('product-images', prodSellerId, prodImageFile);
@@ -1290,6 +1689,50 @@ export function AdminDashboardPage() {
     }
   ) => {
     setError('');
+    if (isStaticPreviewAdmin) {
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === productId
+            ? {
+                ...p,
+                ...(patch.priceInr !== undefined ? { price_inr: patch.priceInr } : {}),
+                ...(patch.originalPriceInr !== undefined
+                  ? { original_price_inr: patch.originalPriceInr }
+                  : {}),
+                ...(typeof patch.isActive === 'boolean' ? { is_active: patch.isActive } : {}),
+                ...(typeof patch.isBestSeller === 'boolean'
+                  ? { is_best_seller: patch.isBestSeller }
+                  : {}),
+                ...(typeof patch.isNewArrival === 'boolean'
+                  ? { is_new_arrival: patch.isNewArrival }
+                  : {}),
+              }
+            : p
+        )
+      );
+      syncPreviewCatalog(
+        storeProducts.map((p) =>
+          p.id === productId
+            ? {
+                ...p,
+                ...(patch.priceInr !== undefined ? { price: patch.priceInr } : {}),
+                ...(patch.originalPriceInr !== undefined
+                  ? { originalPrice: patch.originalPriceInr ?? undefined }
+                  : {}),
+                ...(typeof patch.isBestSeller === 'boolean'
+                  ? { isBestSeller: patch.isBestSeller }
+                  : {}),
+                ...(typeof patch.isNewArrival === 'boolean'
+                  ? { isNewArrival: patch.isNewArrival }
+                  : {}),
+              }
+            : p
+        )
+      );
+      showToast('Product updated in preview.');
+      return;
+    }
+
     const res = await fetch(`/api/admin/products/${productId}`, {
       method: 'PATCH',
       headers: {
@@ -1316,6 +1759,39 @@ export function AdminDashboardPage() {
     setError('');
     setSavingCategory(true);
     try {
+      if (isStaticPreviewAdmin) {
+        const slug = catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        const subs = catSubs.split(',').map((s) => s.trim()).filter(Boolean);
+        const newCat: AdminCategoryRow = {
+          id: `cat-${slug}-${Date.now().toString(36)}`,
+          slug,
+          name: catName.trim(),
+          description: catDesc.trim(),
+          image_url: '/assets/catalog/cat-handicraft.jpg',
+          subcategories: subs,
+          is_featured: catFeatured,
+          sort_order: categories.length + 1,
+        };
+        setCategories((prev) => [...prev, newCat]);
+        syncPreviewCatalog(undefined, [
+          ...storeCategories,
+          {
+            id: newCat.id,
+            slug: newCat.slug,
+            name: newCat.name,
+            description: newCat.description,
+            image: newCat.image_url,
+            subcategories: newCat.subcategories,
+            featured: newCat.is_featured,
+          },
+        ]);
+        setCatName('');
+        setCatDesc('');
+        setCatSubs('');
+        showToast('Category created in preview.');
+        return;
+      }
+
       const res = await fetch('/api/admin/categories', {
         method: 'POST',
         headers: {
@@ -1347,6 +1823,19 @@ export function AdminDashboardPage() {
   };
 
   const toggleCategoryFeatured = async (cat: AdminCategoryRow) => {
+    if (isStaticPreviewAdmin) {
+      const nextFeatured = !cat.is_featured;
+      setCategories((prev) =>
+        prev.map((c) => (c.id === cat.id ? { ...c, is_featured: nextFeatured } : c))
+      );
+      syncPreviewCatalog(
+        undefined,
+        storeCategories.map((c) => (c.id === cat.id ? { ...c, featured: nextFeatured } : c))
+      );
+      showToast(`${cat.name} updated.`);
+      return;
+    }
+
     const res = await fetch(`/api/admin/categories/${cat.id}`, {
       method: 'PATCH',
       headers: {
@@ -1367,6 +1856,22 @@ export function AdminDashboardPage() {
     orderId: string,
     patch: { orderStatus?: string; paymentStatus?: string }
   ) => {
+    if (isStaticPreviewAdmin) {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                ...(patch.orderStatus ? { order_status: patch.orderStatus } : {}),
+                ...(patch.paymentStatus ? { payment_status: patch.paymentStatus } : {}),
+              }
+            : o
+        )
+      );
+      showToast('Order status updated.');
+      return;
+    }
+
     const res = await fetch(`/api/admin/orders/${orderId}/status`, {
       method: 'PATCH',
       headers: {
@@ -1394,6 +1899,33 @@ export function AdminDashboardPage() {
       return;
     }
     setError('');
+    if (isStaticPreviewAdmin) {
+      const target = inventory.find((i) => i.id === inventoryId);
+      setInventory((prev) =>
+        prev.map((i) =>
+          i.id === inventoryId
+            ? { ...i, stock_qty: stockQty, low_stock_threshold: lowStockThreshold }
+            : i
+        )
+      );
+      if (target) {
+        syncPreviewCatalog(
+          storeProducts.map((p) =>
+            p.id === target.product_id
+              ? {
+                  ...p,
+                  availableQty: stockQty,
+                  inStock: stockQty > 0,
+                  stockLabel: stockQty > 0 ? 'In Stock' : 'Out of Stock',
+                }
+              : p
+          )
+        );
+      }
+      showToast('Inventory updated in preview.');
+      return;
+    }
+
     const res = await fetch(`/api/admin/inventory/${inventoryId}`, {
       method: 'PATCH',
       headers: {
@@ -1412,6 +1944,12 @@ export function AdminDashboardPage() {
   };
 
   const updateUserRole = async (userId: string, role: AppRole) => {
+    if (isStaticPreviewAdmin) {
+      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
+      showToast(`User role changed to ${role}.`);
+      return;
+    }
+
     const res = await fetch(`/api/admin/users/${userId}/role`, {
       method: 'PATCH',
       headers: {
@@ -1430,6 +1968,14 @@ export function AdminDashboardPage() {
   };
 
   const toggleUserActive = async (targetUser: AdminUserRow) => {
+    if (isStaticPreviewAdmin) {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === targetUser.id ? { ...u, is_active: !targetUser.is_active } : u))
+      );
+      showToast(targetUser.is_active ? 'Account deactivated.' : 'Account reactivated.');
+      return;
+    }
+
     const res = await fetch(`/api/admin/users/${targetUser.id}/status`, {
       method: 'PATCH',
       headers: {
