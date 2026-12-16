@@ -105,16 +105,28 @@ export function LoginPage() {
           </button>
         </form>
 
-        <p className="text-xs text-center text-[#5E5751] pt-2 border-t border-[#EFE7DD]">
-          New to MagalirMart?{' '}
-          <button
-            type="button"
-            onClick={() => navigate('/register')}
-            className="text-[#762D45] font-semibold hover:underline"
-          >
-            Create an Account
-          </button>
-        </p>
+        <div className="pt-2 border-t border-[#EFE7DD] space-y-1.5 text-xs text-center text-[#5E5751]">
+          <p>
+            New to MagalirMart?{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/register')}
+              className="text-[#762D45] font-semibold hover:underline"
+            >
+              Create an Account
+            </button>
+          </p>
+          <p>
+            Marketplace Administrator?{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="text-[#315B45] font-semibold hover:underline"
+            >
+              Admin Panel Sign In
+            </button>
+          </p>
+        </div>
       </div>
     </div>
   );

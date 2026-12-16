@@ -813,6 +813,7 @@ export function createApiRouter(): Router {
 
   // Admin Console Authentication Routes
   router.get('/admin/auth/status', (_req, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ...getAdminAuthStatus(),
       supabaseConfigured: isSupabaseServerConfigured(),

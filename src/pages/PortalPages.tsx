@@ -781,7 +781,15 @@ export function AdminDashboardPage() {
     loaded: boolean;
     envConfigured: boolean;
     claimed: boolean;
-  }>({ loaded: false, envConfigured: false, claimed: false });
+    apiReachable: boolean;
+    statusError: string;
+  }>({
+    loaded: false,
+    envConfigured: false,
+    claimed: false,
+    apiReachable: true,
+    statusError: '',
+  });
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -842,20 +850,54 @@ export function AdminDashboardPage() {
   const [savingCategory, setSavingCategory] = useState(false);
 
   const loadAuthStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/auth/status');
-      if (!res.ok) {
-        setAuthStatus({ loaded: true, envConfigured: false, claimed: false });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch('/api/admin/auth/status', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        });
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+          await new Promise((r) => window.setTimeout(r, 1200));
+          continue;
+        }
+        const contentType = res.headers.get('content-type') || '';
+        const text = await res.text();
+        if (!res.ok || !contentType.includes('application/json')) {
+          setAuthStatus({
+            loaded: true,
+            envConfigured: false,
+            claimed: false,
+            apiReachable: false,
+            statusError: res.redirected
+              ? 'Session expired on this device. Please refresh this page.'
+              : `Backend API unreachable (HTTP ${res.status}). Refresh the page or open the Development App URL.`,
+          });
+          return;
+        }
+        const data = JSON.parse(text) as { envConfigured?: boolean; claimed?: boolean };
+        setAuthStatus({
+          loaded: true,
+          envConfigured: Boolean(data.envConfigured),
+          claimed: Boolean(data.claimed),
+          apiReachable: true,
+          statusError: '',
+        });
         return;
+      } catch {
+        if (attempt === 0) {
+          await new Promise((r) => window.setTimeout(r, 1200));
+          continue;
+        }
+        setAuthStatus({
+          loaded: true,
+          envConfigured: false,
+          claimed: false,
+          apiReachable: false,
+          statusError:
+            'Cannot connect to the MagalirMart server right now. Check your connection or refresh the page.',
+        });
       }
-      const data = await res.json();
-      setAuthStatus({
-        loaded: true,
-        envConfigured: Boolean(data.envConfigured),
-        claimed: Boolean(data.claimed),
-      });
-    } catch {
-      setAuthStatus({ loaded: true, envConfigured: false, claimed: false });
     }
   }, []);
 
@@ -1043,16 +1085,16 @@ export function AdminDashboardPage() {
     const isClaimMode = authStatus.loaded && !authStatus.envConfigured && !authStatus.claimed;
 
     return (
-      <div className="max-w-md mx-auto px-4 py-14">
-        <div className="bg-white border border-[#E8DFD5] rounded-2xl p-7 sm:p-8 space-y-5">
+      <div className="max-w-md mx-auto px-4 py-6 sm:py-12">
+        <div className="bg-white border border-[#E8DFD5] rounded-2xl p-5 sm:p-8 space-y-4">
           <div className="text-center space-y-1.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#762D45]/10 text-[#762D45] flex items-center justify-center mx-auto">
-              {isClaimMode ? <KeyRound className="w-6 h-6" /> : <Shield className="w-6 h-6" />}
+            <div className="w-11 h-11 rounded-2xl bg-[#762D45]/10 text-[#762D45] flex items-center justify-center mx-auto">
+              {isClaimMode ? <KeyRound className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
             </div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#762D45] pt-1">
               {isClaimMode ? 'Initial Admin Setup' : 'Protected Operations Console'}
             </p>
-            <h1 className="font-serif text-3xl font-semibold text-[#292929]">
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-[#292929]">
               MagalirMart Admin Panel
             </h1>
             <p className="text-xs text-[#5E5751] leading-relaxed">
@@ -1061,6 +1103,20 @@ export function AdminDashboardPage() {
                 : 'Sign in with your verified Administrator email and password to manage sellers, products, categories, orders, and inventory.'}
             </p>
           </div>
+
+          {!authStatus.apiReachable && authStatus.statusError && (
+            <div className="p-3 rounded-xl bg-[#FFF9F2] border border-[#C6A15B] text-xs text-[#4A433E] space-y-2">
+              <p className="font-medium text-[#762D45]">{authStatus.statusError}</p>
+              <button
+                type="button"
+                onClick={() => void loadAuthStatus()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#762D45] text-white text-xs font-semibold"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry Connection</span>
+              </button>
+            </div>
+          )}
 
           {user && userRole !== 'admin' && (
             <div className="p-3 rounded-xl bg-[#FFF9F2] border border-[#C6A15B]/40 text-xs text-[#5E5751]">

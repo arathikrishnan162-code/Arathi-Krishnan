@@ -635,53 +635,118 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     showToast(`Account profile created for ${profile.name}.`);
   };
 
-  const claimAdminAccess = async (email: string, password: string) => {
-    try {
-      const res = await fetch('/api/admin/auth/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.token) {
-        return { ok: false, error: data.error || 'Unable to set up admin access.' };
+  const postAdminAuthJson = async (
+    url: string,
+    payload: { email: string; password: string }
+  ): Promise<{ ok: boolean; status: number; data: Record<string, unknown>; error?: string }> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+          await new Promise((r) => window.setTimeout(r, 1200));
+          continue;
+        }
+
+        const text = await res.text();
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+        } catch {
+          const redirectedToAuth =
+            res.redirected ||
+            text.toLowerCase().includes('accounts.google.com') ||
+            text.toLowerCase().includes('sign in');
+          return {
+            ok: false,
+            status: res.status,
+            data: {},
+            error: redirectedToAuth
+              ? 'Your browser session expired on this device. Please refresh the page and try again.'
+              : `Backend API returned an unexpected response (HTTP ${res.status}). Refresh the page or open the Development App URL.`,
+          };
+        }
+
+        return { ok: res.ok, status: res.status, data: parsed };
+      } catch {
+        if (attempt === 0) {
+          await new Promise((r) => window.setTimeout(r, 1200));
+          continue;
+        }
+        return {
+          ok: false,
+          status: 0,
+          data: {},
+          error:
+            'Could not reach the MagalirMart server. Please refresh the page, check your connection, or open the Development App URL.',
+        };
       }
-      setAdminToken(data.token);
-      setAdminEmail(data.email || email.trim().toLowerCase());
-      showToast('Admin access configured and signed in.');
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'Network error while configuring admin access.' };
     }
+    return { ok: false, status: 0, data: {}, error: 'Unable to reach the MagalirMart server.' };
+  };
+
+  const claimAdminAccess = async (email: string, password: string) => {
+    const res = await postAdminAuthJson('/api/admin/auth/claim', {
+      email: email.trim(),
+      password,
+    });
+    if (!res.ok || typeof res.data.token !== 'string') {
+      return {
+        ok: false,
+        error: res.error || (typeof res.data.error === 'string' ? res.data.error : 'Unable to set up admin access.'),
+      };
+    }
+    setAdminToken(res.data.token);
+    setAdminEmail(
+      typeof res.data.email === 'string' ? res.data.email : email.trim().toLowerCase()
+    );
+    showToast('Admin access configured and signed in.');
+    return { ok: true };
   };
 
   const signInAdmin = async (email: string, password: string) => {
-    try {
-      const res = await fetch('/api/admin/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      const data = await res.json();
-      if (res.ok && data.token) {
-        setAdminToken(data.token);
-        setAdminEmail(data.email || email.trim().toLowerCase());
-        showToast('Signed in to MagalirMart Admin Panel.');
+    const res = await postAdminAuthJson('/api/admin/auth/login', {
+      email: email.trim(),
+      password,
+    });
+    if (res.ok && typeof res.data.token === 'string') {
+      setAdminToken(res.data.token);
+      setAdminEmail(
+        typeof res.data.email === 'string' ? res.data.email : email.trim().toLowerCase()
+      );
+      showToast('Signed in to MagalirMart Admin Panel.');
+      return { ok: true };
+    }
+
+    if (supabaseConfigured && res.status !== 0) {
+      const supaResult = await signInWithPassword(email, password);
+      if (supaResult.ok) {
         return { ok: true };
       }
-
-      if (supabaseConfigured) {
-        const supaResult = await signInWithPassword(email, password);
-        if (supaResult.ok) {
-          return { ok: true };
-        }
-        return { ok: false, error: data.error || supaResult.error || 'Invalid admin credentials.' };
-      }
-
-      return { ok: false, error: data.error || 'Invalid admin email or password.' };
-    } catch {
-      return { ok: false, error: 'Network error while signing in.' };
+      return {
+        ok: false,
+        error:
+          res.error ||
+          (typeof res.data.error === 'string' ? res.data.error : undefined) ||
+          supaResult.error ||
+          'Invalid admin credentials.',
+      };
     }
+
+    return {
+      ok: false,
+      error:
+        res.error ||
+        (typeof res.data.error === 'string' ? res.data.error : 'Invalid admin email or password.'),
+    };
   };
 
   const signOutAdmin = async () => {
